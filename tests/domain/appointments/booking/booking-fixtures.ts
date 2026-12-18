@@ -70,6 +70,7 @@ export function createBookingFixture(options: {
     startsAt: Date;
     endsAt: Date;
     slotLengthMinutes: number;
+    createdByStaffId?: string | null;
   }> = [];
   const createdPatients: Array<{
     fullName: string;
@@ -82,6 +83,10 @@ export function createBookingFixture(options: {
     preferredLanguage: Language;
   }> = [];
   const auditEvents: unknown[] = [];
+  const recordedStaffConsents: Array<{
+    patientId: string;
+    staffUserId: string;
+  }> = [];
   const messageRequests: Parameters<
     PatientBookingTransaction["enqueueBookingConfirmation"]
   >[0][] = [];
@@ -132,14 +137,18 @@ export function createBookingFixture(options: {
     async recordWebConsent() {
       consentRecorded = true;
     },
+    async recordStaffConsent(id, staffUserId) {
+      consentRecorded = true;
+      recordedStaffConsents.push({ patientId: id, staffUserId });
+    },
     async issueLinkTokens() {
       return {
         cancelToken: "a".repeat(43),
         confirmToken: "b".repeat(43),
       };
     },
-    async recordAppointmentCreated(event) {
-      auditEvents.push(event);
+    async recordAppointmentCreated(appointment, actor) {
+      auditEvents.push({ appointment, actor });
     },
     async enqueueBookingConfirmation(input) {
       messageRequests.push(input);
@@ -195,6 +204,7 @@ export function createBookingFixture(options: {
     createdPatients,
     updatedPatients,
     auditEvents,
+    recordedStaffConsents,
     enqueuedMessages,
     messageRequests,
     get consentRecorded() {

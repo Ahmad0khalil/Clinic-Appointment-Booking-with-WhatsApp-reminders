@@ -4,6 +4,7 @@ import type {
 } from "../../../generated/prisma/client";
 import type { EnqueueMessageResult } from "../../messaging/message-enqueue-service";
 import type { AppointmentLinkTokens } from "../../appointment-links/appointment-link-service";
+import type { AuditActor } from "../../audit/audit-types";
 import type {
   AvailableSlotsInput,
   SlotBlockingAppointment,
@@ -29,8 +30,6 @@ export interface BookingAvailabilityData {
   appointments: readonly SlotBlockingAppointment[];
   closedDayKeys: readonly string[];
 }
-
-export type BookingPatientConsent = "recorded" | "not-recorded";
 
 export interface PatientBookingAppointment {
   id: string;
@@ -66,10 +65,15 @@ export interface PatientBookingTransaction {
     startsAt: Date;
     endsAt: Date;
     slotLengthMinutes: number;
+    createdByStaffId?: string | null;
   }): Promise<PatientBookingAppointment>;
   recordWebConsent(patientId: string): Promise<void>;
+  recordStaffConsent(patientId: string, staffUserId: string): Promise<void>;
   issueLinkTokens(appointmentId: string): Promise<AppointmentLinkTokens>;
-  recordAppointmentCreated(appointment: PatientBookingAppointment): Promise<void>;
+  recordAppointmentCreated(
+    appointment: PatientBookingAppointment,
+    actor: AuditActor,
+  ): Promise<void>;
   enqueueBookingConfirmation(input: {
     appointment: PatientBookingAppointment;
     patientName: string;

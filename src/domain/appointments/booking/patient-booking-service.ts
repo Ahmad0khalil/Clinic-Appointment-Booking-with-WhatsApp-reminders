@@ -9,19 +9,27 @@ import {
   InvalidPhoneNumberError,
   normalizePhoneNumber,
 } from "../../phones/normalize-phone-number";
+import type { AuditActor } from "../../audit/audit-types";
 import type {
   PatientBookingAvailabilityInput,
   PatientBookingRepository,
   PatientBookingSettings,
 } from "./patient-booking-types";
 
-export interface PatientBookingInput {
+export interface AppointmentBookingInput {
   doctorId: string;
   startsAt: Date;
   fullName: string;
   phoneNumber: string;
   language?: Language;
+}
+
+export interface PatientBookingInput extends AppointmentBookingInput {
   whatsappConsent?: boolean;
+}
+
+export interface StaffAppointmentBookingInput extends AppointmentBookingInput {
+  patientAgreedByPhone?: boolean;
 }
 
 export interface PatientBookingConfirmation {
@@ -88,7 +96,11 @@ export class AppointmentBookingWindowError extends Error {
   }
 }
 
-function assertBookingInput(input: PatientBookingInput) {
+function assertBookingInput(
+  input: AppointmentBookingInput,
+  consentChecked: unknown,
+  consentFieldName: string,
+) {
   const fieldErrors: Record<string, string> = {};
 
   if (!input.doctorId.trim()) {
@@ -110,11 +122,9 @@ function assertBookingInput(input: PatientBookingInput) {
   ) {
     fieldErrors.language = "Choose Arabic or English.";
   }
-  if (
-    input.whatsappConsent !== undefined &&
-    typeof input.whatsappConsent !== "boolean"
-  ) {
-    fieldErrors.whatsappConsent = "Consent must be selected or left unchecked.";
+  if (consentChecked !== undefined && typeof consentChecked !== "boolean") {
+    fieldErrors[consentFieldName] =
+      "Consent must be selected or left unchecked.";
   }
 
   if (Object.keys(fieldErrors).length > 0) {
@@ -205,6 +215,168 @@ export function createPatientBookingService(
     });
   }
 
+  async function bookWithOptions(
+    input: AppointmentBookingInput,
+    options: {
+      consentChecked: boolean | undefined;
+      consentFieldName: string;
+      consentSource:
+        | { type: "web" }
+        | { type: "staff"; staffUserId: string }
+        | null;
+      actor: AuditActor;
+      staffUserId?: string;
+      allowShortNotice: boolean;
+    },
+  ): Promise<PatientBookingConfirmation> {
+    assertBookingInput(input, options.consentChecked, options.consentFieldName);
+    const baseUrl = parsePublicAppUrl(publicAppUrl);
+
+    const now = clock();
+    if (Number.isNaN(now.getTime())) {
+      throw new RangeError("Current time must be a valid instant.");
+    }
+
+    return repository.transaction(async (transaction) => {
+      const settings = await transaction.getClinicSettings();
+      let phoneE164: string;
+      try {
+        phoneE164 = normalizePhoneNumber(
+          input.phoneNumber,
+          settings.defaultCountry,
+        );
+      } catch (error) {
+        if (error instanceof InvalidPhoneNumberError) {
+          throw new PatientBookingValidationError({
+            phoneNumber: error.message,
+          });
+        }
+        throw error;
+      }
+
+      const clinicDate = getClinicDateKey(input.startsAt, settings.timeZone);
+      const availability = await transaction.getAvailabilityData(
+        input.doctorId,
+        clinicDate,
+      );
+      if (!availability || !availability.doctor.active) {
+        throw new DoctorUnavailableError();
+      }
+
+      if (input.startsAt.getTime() < now.getTime()) {
+        throw new AppointmentBookingWindowError(
+          "Appointments in the past cannot be booked.",
+        );
+      }
+      const bookingWindow = options.allowShortNotice
+        ? { ...settings, patientMinimumAdvanceMinutes: 0 }
+        : settings;
+      if (
+        !isWithinPatientBookingWindow(
+          input.startsAt,
+          now,
+          bookingWindow,
+        )
+      ) {
+        throw new AppointmentBookingWindowError(
+          "Choose a time within the allowed booking window.",
+        );
+      }
+
+      const availableSlots = listAvailableSlots({
+        clinicDate,
+        timeZone: settings.timeZone,
+        workingHours: availability.workingHours,
+        slotLengthMinutes: availability.doctor.slotLengthMinutes,
+        now,
+        bookingWindow,
+        timeOff: availability.timeOff,
+        appointments: availability.appointments,
+        closedDayKeys: availability.closedDayKeys,
+      });
+      const slot = availableSlots.find(
+        (candidate) =>
+          candidate.startsAt.getTime() === input.startsAt.getTime(),
+      );
+      if (!slot) {
+        throw new AppointmentSlotUnavailableError();
+      }
+
+      await transaction.lockPatientPhone(phoneE164);
+      let patient = await transaction.findPatientByPhone(phoneE164);
+      if (patient) {
+        const count = await transaction.countFutureActiveAppointments(
+          patient.id,
+          now,
+        );
+        if (count >= 3) {
+          throw new PatientAppointmentLimitError();
+        }
+        await transaction.updatePatient(patient.id, {
+          fullName: input.fullName.trim(),
+          preferredLanguage: input.language ?? Language.Arabic,
+        });
+      } else {
+        patient = await transaction.createPatient({
+          fullName: input.fullName.trim(),
+          phoneE164,
+          preferredLanguage: input.language ?? Language.Arabic,
+        });
+      }
+      if (options.consentSource?.type === "web") {
+        await transaction.recordWebConsent(patient.id);
+      } else if (options.consentSource?.type === "staff") {
+        await transaction.recordStaffConsent(
+          patient.id,
+          options.consentSource.staffUserId,
+        );
+      }
+
+      const appointment = await transaction.createAppointment({
+        patientId: patient.id,
+        doctorId: availability.doctor.id,
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
+        slotLengthMinutes: availability.doctor.slotLengthMinutes,
+        createdByStaffId: options.staffUserId ?? null,
+      });
+      const tokens = await transaction.issueLinkTokens(appointment.id);
+      await transaction.recordAppointmentCreated(appointment, options.actor);
+
+      const cancelLink = createLinkUrl(baseUrl, tokens.cancelToken);
+      const confirmLink = createLinkUrl(baseUrl, tokens.confirmToken);
+      const messageDate = formatMessageDate(
+        appointment.startsAt,
+        settings.timeZone,
+        input.language ?? Language.Arabic,
+      );
+      await transaction.enqueueBookingConfirmation({
+        appointment,
+        patientName: input.fullName.trim(),
+        doctorName: availability.doctor.displayName,
+        clinicName: settings.clinicName,
+        language: input.language ?? Language.Arabic,
+        date: messageDate.date,
+        time: messageDate.time,
+        cancelLink,
+        confirmLink,
+      });
+
+      return {
+        appointment: {
+          id: appointment.id,
+          patientName: input.fullName.trim(),
+          doctorName: availability.doctor.displayName,
+          status: AppointmentStatus.Booked,
+          startsAt: appointment.startsAt,
+          endsAt: appointment.endsAt,
+          timeZone: settings.timeZone,
+        },
+        cancelLink,
+      };
+    });
+  }
+
   return {
     getAvailableSlots,
     async getAvailableSlotsForInstant(
@@ -224,143 +396,34 @@ export function createPatientBookingService(
       return getAvailableSlots({ doctorId, clinicDate, now });
     },
 
-    async book(input: PatientBookingInput): Promise<PatientBookingConfirmation> {
-      assertBookingInput(input);
-      const baseUrl = parsePublicAppUrl(publicAppUrl);
+    book(input: PatientBookingInput): Promise<PatientBookingConfirmation> {
+      return bookWithOptions(input, {
+        consentChecked: input.whatsappConsent,
+        consentFieldName: "whatsappConsent",
+        consentSource:
+          input.whatsappConsent === true ? { type: "web" } : null,
+        actor: { type: "patient" },
+        allowShortNotice: false,
+      });
+    },
 
-      const now = clock();
-      if (Number.isNaN(now.getTime())) {
-        throw new RangeError("Current time must be a valid instant.");
+    bookForStaff(
+      input: StaffAppointmentBookingInput,
+      staffUserId: string,
+    ): Promise<PatientBookingConfirmation> {
+      if (!staffUserId.trim()) {
+        throw new TypeError("A staff user ID is required.");
       }
-
-      return repository.transaction(async (transaction) => {
-        const settings = await transaction.getClinicSettings();
-        let phoneE164: string;
-        try {
-          phoneE164 = normalizePhoneNumber(
-            input.phoneNumber,
-            settings.defaultCountry,
-          );
-        } catch (error) {
-          if (error instanceof InvalidPhoneNumberError) {
-            throw new PatientBookingValidationError({
-              phoneNumber: error.message,
-            });
-          }
-          throw error;
-        }
-
-        const clinicDate = getClinicDateKey(input.startsAt, settings.timeZone);
-        const availability = await transaction.getAvailabilityData(
-          input.doctorId,
-          clinicDate,
-        );
-        if (!availability || !availability.doctor.active) {
-          throw new DoctorUnavailableError();
-        }
-
-        if (input.startsAt.getTime() < now.getTime()) {
-          throw new AppointmentBookingWindowError(
-            "Appointments in the past cannot be booked.",
-          );
-        }
-        if (
-          !isWithinPatientBookingWindow(
-            input.startsAt,
-            now,
-            settings,
-          )
-        ) {
-          throw new AppointmentBookingWindowError(
-            "Choose a time within the allowed booking window.",
-          );
-        }
-
-        const availableSlots = listAvailableSlots({
-          clinicDate,
-          timeZone: settings.timeZone,
-          workingHours: availability.workingHours,
-          slotLengthMinutes: availability.doctor.slotLengthMinutes,
-          now,
-          bookingWindow: settings,
-          timeOff: availability.timeOff,
-          appointments: availability.appointments,
-          closedDayKeys: availability.closedDayKeys,
-        });
-        const slot = availableSlots.find(
-          (candidate) =>
-            candidate.startsAt.getTime() === input.startsAt.getTime(),
-        );
-        if (!slot) {
-          throw new AppointmentSlotUnavailableError();
-        }
-
-        await transaction.lockPatientPhone(phoneE164);
-        let patient = await transaction.findPatientByPhone(phoneE164);
-        if (patient) {
-          const count = await transaction.countFutureActiveAppointments(
-            patient.id,
-            now,
-          );
-          if (count >= 3) {
-            throw new PatientAppointmentLimitError();
-          }
-          await transaction.updatePatient(patient.id, {
-            fullName: input.fullName.trim(),
-            preferredLanguage: input.language ?? Language.Arabic,
-          });
-        } else {
-          patient = await transaction.createPatient({
-            fullName: input.fullName.trim(),
-            phoneE164,
-            preferredLanguage: input.language ?? Language.Arabic,
-          });
-        }
-        if (input.whatsappConsent === true) {
-          await transaction.recordWebConsent(patient.id);
-        }
-
-        const appointment = await transaction.createAppointment({
-          patientId: patient.id,
-          doctorId: availability.doctor.id,
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          slotLengthMinutes: availability.doctor.slotLengthMinutes,
-        });
-        const tokens = await transaction.issueLinkTokens(appointment.id);
-        await transaction.recordAppointmentCreated(appointment);
-
-        const cancelLink = createLinkUrl(baseUrl, tokens.cancelToken);
-        const confirmLink = createLinkUrl(baseUrl, tokens.confirmToken);
-        const messageDate = formatMessageDate(
-          appointment.startsAt,
-          settings.timeZone,
-          input.language ?? Language.Arabic,
-        );
-        await transaction.enqueueBookingConfirmation({
-          appointment,
-          patientName: input.fullName.trim(),
-          doctorName: availability.doctor.displayName,
-          clinicName: settings.clinicName,
-          language: input.language ?? Language.Arabic,
-          date: messageDate.date,
-          time: messageDate.time,
-          cancelLink,
-          confirmLink,
-        });
-
-        return {
-          appointment: {
-            id: appointment.id,
-            patientName: input.fullName.trim(),
-            doctorName: availability.doctor.displayName,
-            status: AppointmentStatus.Booked,
-            startsAt: appointment.startsAt,
-            endsAt: appointment.endsAt,
-            timeZone: settings.timeZone,
-          },
-          cancelLink,
-        };
+      return bookWithOptions(input, {
+        consentChecked: input.patientAgreedByPhone,
+        consentFieldName: "patientAgreedByPhone",
+        consentSource:
+          input.patientAgreedByPhone === true
+            ? { type: "staff", staffUserId }
+            : null,
+        actor: { type: "staff", id: staffUserId },
+        staffUserId,
+        allowShortNotice: true,
       });
     },
   };

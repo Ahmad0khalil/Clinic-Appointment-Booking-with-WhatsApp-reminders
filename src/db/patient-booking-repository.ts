@@ -252,6 +252,7 @@ function createTransaction(
           endsAt: input.endsAt,
           slotLengthMinutes: input.slotLengthMinutes,
           status: AppointmentStatus.Booked,
+          createdByStaffId: input.createdByStaffId ?? null,
         },
         select: {
           id: true,
@@ -267,11 +268,14 @@ function createTransaction(
     async recordWebConsent(patientId) {
       await consentService.recordConsent(patientId, "web");
     },
+    async recordStaffConsent(patientId, staffUserId) {
+      await consentService.recordConsent(patientId, "staff", staffUserId);
+    },
     issueLinkTokens: (appointmentId) =>
       linkService.issueTokens(appointmentId),
-    async recordAppointmentCreated(appointment) {
+    async recordAppointmentCreated(appointment, actor) {
       await auditService.recordAppointmentCreated(
-        { type: "patient" },
+        actor,
         appointment,
       );
     },
