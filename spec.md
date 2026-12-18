@@ -13,11 +13,11 @@ Small clinics manage appointments by phone calls and paper notebooks. This cause
 **Goals**
 - G1: Let patients book an appointment online without calling the clinic.
 - G2: Prevent double booking completely.
-- G3: Reduce no-shows by sending WhatsApp confirmations and reminders automatically.
+- G3: Reduce no-shows by sending confirmations and reminders automatically through a messaging provider interface. The MVP uses a mock provider; the real WhatsApp Cloud API is a later phase.
 - G4: Give the receptionist one screen to see and manage the day's schedule.
 
 **Success metrics (for evaluating the MVP)**
-- A patient can complete a booking in under 2 minutes.
+- Booking time is checked manually: the timer starts when a patient opens the booking page and stops when the confirmation page appears. At least 4 of 5 test users finish in under 2 minutes.
 - Zero double-booked slots.
 - 100% of eligible reminders are attempted, and failures are flagged (see BR-8 and BR-11).
 
@@ -73,7 +73,7 @@ As a patient, I want to pick a doctor, a date, and a free slot, so that I can re
 ### US-2: Patient cancels an appointment
 As a patient, I want to cancel using a link from my confirmation page or message, so that the slot is freed for others.
 
-- **AC-2.1** Given a `Booked` or `Confirmed` appointment whose start time is at least 3 hours away, when I open my cancel link and confirm, then status becomes `Cancelled`, the slot becomes free, and I receive a cancellation message only if I have consented and have not opted out.
+- **AC-2.1** Given a `Booked` or `Confirmed` appointment whose start time is at least 3 hours away, when I open my cancel link and confirm, then status becomes `Cancelled`, the slot becomes free, and a cancellation message is sent through the configured provider only if I have consented and have not opted out.
 - **AC-2.2** Given an appointment whose start time is less than 3 hours away, when I open my cancel link, then I see "Please call the clinic to cancel" and nothing changes.
 - **AC-2.3** Given a valid link token, when I open it before the appointment ends, then I see the appointment's current status and any action allowed for that link. After the appointment ends, or if the token is invalid, I see the generic "link not valid" page without appointment information.
 
@@ -86,7 +86,7 @@ As a patient, I want to confirm I'm coming, so that the clinic knows.
 As a receptionist, I want to see, create, reschedule, and cancel appointments, so that I can handle walk-ins and phone requests.
 
 - **AC-4.1** Given I am logged in, when I open the daily view, then I see all appointments of the selected day grouped by doctor, ordered by time, with status.
-- **AC-4.2** Given a `Booked` or `Confirmed` appointment, when I reschedule it to a free slot, then the old slot is freed, the new slot is taken, and the appointment status is `Booked`. The patient receives a reschedule message only if they have consented and have not opted out; a new reminder is scheduled for the new appointment start time if eligible under BR-8 and BR-9.
+- **AC-4.2** Given a `Booked` or `Confirmed` appointment, when I reschedule it to a free slot, then the old slot is freed, the new slot is taken, and the appointment status is `Booked`. A reschedule message is sent through the configured provider only if the patient has consented and has not opted out; a new reminder is scheduled for the new appointment start time if eligible under BR-8 and BR-9.
 - **AC-4.3** Given I try to reschedule to a taken slot, then the action is rejected with a clear error and the original appointment is unchanged.
 - **AC-4.4** Given an appointment time has passed, when I mark it `Completed` or `No-show`, then the status updates and is recorded in the audit log.
 - **AC-4.5** Given a patient called by phone, when I create an appointment manually, then the same rules as US-1 apply (BR-1, BR-2), except the receptionist may book less than 2 hours ahead (BR-3). The receptionist must tick "patient agreed by phone" to record consent; the system records the staff member and source (`staff`). The receptionist can set the patient's language (`ar` or `en`), defaulting to `ar`.
@@ -102,9 +102,9 @@ As a doctor, I want to define my working hours and time off, so that patients on
 ### US-6: Admin manages the clinic
 As an admin, I want to manage doctors, staff, and settings.
 
-- **AC-6.1** Admin can create, deactivate, and edit doctors and staff accounts. Staff authenticate with email and password; staff sessions expire, and deactivated users cannot log in.
+- **AC-6.1** Admin can create, deactivate, and edit doctors and staff accounts. Staff authenticate with email and password; sessions expire after 30 minutes of inactivity and no later than 12 hours after session start. Deactivated users cannot log in.
 - **AC-6.2** Admin can change clinic settings: time zone, default slot length, cancellation window, reminder lead time (default 24 hours), message templates, and clinic-wide closed days (holidays).
-- **AC-6.3** Deactivating a doctor hides them from the public booking page, keeps their historical appointments, and flags their future appointments `Needs rescheduling`.
+- **AC-6.3** Deactivating a doctor hides them from the public booking page and keeps their historical appointments. Only future appointments with status `Booked` or `Confirmed` are flagged `Needs rescheduling`; `Cancelled`, `Completed`, and `No-show` appointments are never flagged.
 
 ---
 
@@ -155,7 +155,7 @@ As an admin, I want to manage doctors, staff, and settings.
 | View audit log | No | No | No | Yes |
 
 All permission checks must be enforced on the server, not only hidden in the UI.
-Staff authenticate with email and password. Staff sessions expire, and deactivated users cannot log in.
+Staff authenticate with email and password. Sessions expire after 30 minutes of inactivity and no later than 12 hours after session start; deactivated users cannot log in.
 
 ---
 
@@ -183,7 +183,7 @@ Booked or Confirmed -> Completed or No-show (after appointment start)
 
 ## 9. Message Catalog
 
-All messages are sent via WhatsApp only with consent and if the patient has not opted out (BR-10), and contain no medical information (BR-17). Placeholders are in `{braces}`. The booking form has a language field (`ar` or `en`), defaulting to Arabic; staff can set it manually.
+Messages go through a provider interface only with consent and if the patient has not opted out (BR-10), and contain no medical information (BR-17). Placeholders are in `{braces}`. The booking form has a language field (`ar` or `en`), defaulting to Arabic; staff can set it manually.
 
 | ID | Trigger | Arabic | English |
 |---|---|---|---|
@@ -193,6 +193,7 @@ All messages are sent via WhatsApp only with consent and if the patient has not 
 | **MSG-4 Reschedule** | Receptionist reschedules | تم تغيير موعدك إلى {new_date} الساعة {new_time} مع د. {doctor_name}. للإلغاء: {cancel_link} | Your appointment has been moved to {new_date} at {new_time} with Dr. {doctor_name}. To cancel: {cancel_link} |
 
 Notes:
+- "Sent" means handed to the configured provider. The MVP mock provider writes messages to the message log and console; the real WhatsApp Cloud API is a later phase.
 - Message text is editable by admin only within the allowed placeholders.
 
 ---
@@ -211,10 +212,10 @@ Notes:
 | EC-8 | Daylight saving change or time zone setting change | Existing appointments keep their exact moment in time (BR-16). |
 | EC-9 | Patient opens an invalid link, or a valid link after the appointment ends | Generic "link not valid" page. No information about any appointment is revealed. A valid link before the appointment ends shows the current status (BR-18). |
 | EC-10 | Same phone books more than 3 future appointments | Only future `Booked` and `Confirmed` appointments count. A reschedule does not change the count; exceeding 3 is rejected with a clear message (BR-7). |
-| EC-11 | Doctor is deactivated with future appointments | Future appointments are flagged `Needs rescheduling`; their slots stay blocked until each appointment is rescheduled or cancelled. The flag clears on either action (BR-6). |
+| EC-11 | Doctor is deactivated with future appointments | Only future appointments with status `Booked` or `Confirmed` are flagged `Needs rescheduling`; `Cancelled`, `Completed`, and `No-show` appointments are never flagged. Flagged slots stay blocked until the appointment is rescheduled or cancelled, when the flag clears (BR-6). |
 | EC-12 | Patient replies to the WhatsApp message with text | Out of scope for MVP. Reply is ignored. |
 | EC-13 | Slot length is changed while future appointments exist | Existing appointments are kept as they are. New length applies only to newly generated slots. |
-| EC-14 | Bot or script spams the booking form | Request rate is limited per IP and per phone number. |
+| EC-14 | A request exceeds a booking, cancel/confirm link, or staff login rate limit | The booking form allows 10 requests per hour per IP and 3 attempts per hour per phone number; cancel/confirm links allow 30 requests per hour per IP; staff login allows 5 failed attempts per 15 minutes per account. Exceeding any limit returns HTTP 429 with a friendly message. |
 | EC-15 | A clinic-wide closed day is configured | No slots are available for booking on that day (BR-19). |
 
 ---
@@ -222,9 +223,9 @@ Notes:
 ## 11. Non-Functional Requirements
 
 - **Privacy:** health-related context. Phone numbers must not appear in application logs (mask them). No medical details in messages. Secrets never committed to the repo.
-- **Security:** all permission checks on the server. Public endpoints are rate limited. Patient links use random tokens (BR-18).
+- **Security:** all permission checks on the server. Rate limits are 10 booking-form requests per hour per IP and 3 booking attempts per hour per phone number; 30 cancel/confirm link requests per hour per IP; and 5 failed staff login attempts per 15 minutes per account. Exceeding a limit returns HTTP 429 with a friendly message. Patient links use random tokens (BR-18).
 - **Reliability:** booking must work even if messaging is unavailable.
-- **Performance:** slot list for a doctor and date loads in under 1 second.
+- **Performance:** the slot list loads in under 1 second at p95 with 10 doctors and 5,000 appointments on a normal development machine.
 - **Usability:** public booking page is mobile-first and fully supports right-to-left (Arabic) and left-to-right (English).
 - **Testability:** the messaging channel must be replaceable by a fake in tests, so that tests never send real messages.
 - **Auditability:** Audit logging follows BR-14.
@@ -290,6 +291,12 @@ Every BR, AC, and EC must be referenced by at least one task and at least one te
 - **2026-12-18 — Decision 16:** The booking form has a language field (`ar`/`en`); staff can set it manually and the default is `ar`.
 - **2026-12-18 — Decision 17:** Clinic-wide closed days (holidays) are managed by an admin.
 - **2026-12-18 — Decision 18:** All boundaries, including 60 days and 2 hours, are inclusive at the limit.
-- **2026-12-18 — OQ-1 resolution:** The MVP uses a mock provider first; the official WhatsApp Cloud API comes later.
+- **2026-12-18 — OQ-1 resolution:** Messages go through a provider interface. "Sent" means handed to the configured provider. The MVP mock provider writes to the message log and console; the real WhatsApp Cloud API is a later phase.
 - **2026-12-18 — OQ-3 resolution:** Patients can cancel only; they cannot reschedule.
 - **2026-12-18 — OQ-8 resolution:** The UI is bilingual (Arabic and English) from day one.
+- **2026-12-18 — Decision 19:** Messages use a provider interface; the MVP mock provider writes to the message log and console, and the real WhatsApp Cloud API is a later phase. "Sent" means handed to the configured provider.
+- **2026-12-18 — Decision 20:** Rate limits are 10 booking-form requests per hour per IP and 3 attempts per hour per phone number, 30 cancel/confirm link requests per hour per IP, and 5 failed staff login attempts per 15 minutes per account. Exceeding a limit returns HTTP 429 with a friendly message.
+- **2026-12-18 — Decision 21:** Deactivating a doctor flags only future `Booked` or `Confirmed` appointments `Needs rescheduling`; `Cancelled`, `Completed`, and `No-show` appointments are never flagged.
+- **2026-12-18 — Decision 22:** The slot list loads in under 1 second at p95 with 10 doctors and 5,000 appointments on a normal development machine.
+- **2026-12-18 — Decision 23:** Staff sessions expire after 30 minutes of inactivity, with a maximum duration of 12 hours.
+- **2026-12-18 — Decision 24:** The manual booking usability check times from opening the booking page until the confirmation page appears; at least 4 of 5 test users must finish in under 2 minutes.
