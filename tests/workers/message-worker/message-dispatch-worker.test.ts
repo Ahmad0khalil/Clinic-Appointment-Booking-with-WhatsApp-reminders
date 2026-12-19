@@ -21,6 +21,7 @@ function createDueMessage(): WorkerMessage {
     idempotencyKey:
       "appointment-1|Reminder|2026-12-20T09:00:00.000Z",
     patientId: "patient-1",
+    attemptCount: 0,
   };
 }
 
@@ -35,6 +36,8 @@ describe("message dispatch worker", () => {
         return [message];
       },
       async markCancelled() {},
+      async scheduleRetry() {},
+      async markFailed() {},
     };
     const dispatch = vi.fn(async () => ({
       status: "sent" as const,

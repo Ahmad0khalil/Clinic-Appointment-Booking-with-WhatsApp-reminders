@@ -27,10 +27,13 @@ describe("delayed and duplicate message jobs", () => {
             idempotencyKey:
               "appointment-1|Reminder|2026-12-20T09:00:00.000Z",
             patientId: "patient-1",
+            attemptCount: 0,
           },
         ];
       },
       async markCancelled() {},
+      async scheduleRetry() {},
+      async markFailed() {},
     };
     const dispatcher = {
       async dispatch() {

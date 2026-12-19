@@ -11,7 +11,7 @@ import type {
 
 type MessageWorkerPrismaClient = Pick<
   PrismaClient,
-  "messageLog"
+  "messageLog" | "$transaction"
 >;
 
 export function createMessageWorkerRepository(
@@ -34,6 +34,8 @@ export function createMessageWorkerRepository(
           appointmentStartAt: true,
           language: true,
           renderedText: true,
+          attemptCount: true,
+          lastError: true,
           appointment: {
             select: {
               patientId: true,
@@ -72,6 +74,7 @@ export function createMessageWorkerRepository(
               row.appointmentStartAt,
             ),
             patientId: row.appointment.patientId,
+            attemptCount: row.attemptCount,
           });
         }
       }
@@ -84,6 +87,38 @@ export function createMessageWorkerRepository(
           status: MessageStatus.Cancelled,
           nextAttemptAt: null,
         },
+      });
+    },
+    async scheduleRetry(
+      messageLogId,
+      attemptCount,
+      nextAttemptAt,
+      error,
+    ) {
+      await client.messageLog.update({
+        where: { id: messageLogId },
+        data: {
+          status: MessageStatus.Queued,
+          attemptCount,
+          nextAttemptAt,
+          lastError: error,
+        },
+      });
+    },
+    async markFailed(messageLogId, appointmentId, error) {
+      await client.$transaction(async (transaction) => {
+        await transaction.messageLog.update({
+          where: { id: messageLogId },
+          data: {
+            status: MessageStatus.Failed,
+            nextAttemptAt: null,
+            lastError: error,
+          },
+        });
+        await transaction.appointment.update({
+          where: { id: appointmentId },
+          data: { messageDeliveryFailed: true },
+        });
       });
     },
   };
