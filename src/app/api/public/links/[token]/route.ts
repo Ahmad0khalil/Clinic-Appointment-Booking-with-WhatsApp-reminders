@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 
 import { patientActionService } from "../../../../../domain/appointments/patient-actions/patient-action-runtime";
+import { rateLimitService } from "../../../../../domain/rate-limits/rate-limit-runtime";
+import { getRequestIp } from "../../../../../domain/rate-limits/request-ip";
 
 type RouteContext = { params: Promise<{ token: string }> };
 
@@ -11,7 +13,20 @@ function invalidLinkResponse() {
   );
 }
 
-export async function GET(_request: Request, { params }: RouteContext) {
+export async function GET(request: Request, { params }: RouteContext) {
+  const ipAllowed = await rateLimitService.consume(
+    "link-ip",
+    getRequestIp(request),
+    new Date(),
+    30,
+    60 * 60_000,
+  );
+  if (!ipAllowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 },
+    );
+  }
   const { token } = await params;
   const linkStatus = await patientActionService.getLinkStatus(token);
   if (!linkStatus) {
@@ -21,7 +36,20 @@ export async function GET(_request: Request, { params }: RouteContext) {
   return NextResponse.json(linkStatus);
 }
 
-export async function POST(_request: Request, { params }: RouteContext) {
+export async function POST(request: Request, { params }: RouteContext) {
+  const ipAllowed = await rateLimitService.consume(
+    "link-ip",
+    getRequestIp(request),
+    new Date(),
+    30,
+    60 * 60_000,
+  );
+  if (!ipAllowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 },
+    );
+  }
   const { token } = await params;
   const result = await patientActionService.performLinkAction(token);
   if (result.kind === "invalid") {

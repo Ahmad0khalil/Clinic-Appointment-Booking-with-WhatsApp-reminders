@@ -1,16 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { patientActionService } = vi.hoisted(() => ({
+const { patientActionService, rateLimitService } = vi.hoisted(() => ({
   patientActionService: {
     getLinkStatus: vi.fn(),
     performLinkAction: vi.fn(),
   },
+  rateLimitService: { consume: vi.fn() },
 }));
 
 vi.mock(
   "../../../../src/domain/appointments/patient-actions/patient-action-runtime",
   () => ({ patientActionService }),
 );
+vi.mock("../../../../src/domain/rate-limits/rate-limit-runtime", () => ({
+  rateLimitService,
+}));
 
 import {
   GET,
@@ -22,6 +26,7 @@ const routeContext = { params: Promise.resolve({ token: "a".repeat(43) }) };
 describe("patient appointment links API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    rateLimitService.consume.mockResolvedValue(true);
   });
 
   it("returns current status and allowed action for a valid link", async () => {

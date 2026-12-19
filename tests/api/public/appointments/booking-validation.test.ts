@@ -9,16 +9,20 @@ import {
   validBookingInput,
 } from "../../../domain/appointments/booking/booking-fixtures";
 
-const { patientBookingService } = vi.hoisted(() => ({
+const { patientBookingService, rateLimitService } = vi.hoisted(() => ({
   patientBookingService: {
     book: vi.fn(),
     getAvailableSlots: vi.fn(),
     getAvailableSlotsForInstant: vi.fn(),
   },
+  rateLimitService: { consume: vi.fn() },
 }));
 
 vi.mock("../../../../src/domain/appointments/booking/patient-booking-runtime", () => ({
   patientBookingService,
+}));
+vi.mock("../../../../src/domain/rate-limits/rate-limit-runtime", () => ({
+  rateLimitService,
 }));
 
 import { POST } from "../../../../src/app/api/public/appointments/route";
@@ -26,6 +30,26 @@ import { POST } from "../../../../src/app/api/public/appointments/route";
 describe("public patient booking endpoint validation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    rateLimitService.consume.mockResolvedValue(true);
+  });
+
+  it("returns HTTP 429 with a friendly response when an IP limit is exceeded", async () => {
+    rateLimitService.consume.mockResolvedValueOnce(false);
+    const request = new NextRequest(
+      "http://localhost/api/public/appointments",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(validBookingInput),
+      },
+    );
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(429);
+    await expect(response.json()).resolves.toEqual({
+      error: "Too many requests. Please try again later.",
+    });
   });
 
   it("returns appointment details and a cancel link on success", async () => {

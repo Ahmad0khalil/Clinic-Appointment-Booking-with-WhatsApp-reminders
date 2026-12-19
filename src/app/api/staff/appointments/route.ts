@@ -24,6 +24,92 @@ function fieldErrorsResponse(fieldErrors: Record<string, string>) {
   return NextResponse.json({ fieldErrors }, { status: 400 });
 }
 
+export async function GET(request: NextRequest) {
+  const session = await staffAuthService.authenticate(
+    request.cookies.get(STAFF_SESSION_COOKIE)?.value,
+  );
+  if (!session) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 },
+    );
+  }
+
+  const staff = { ...session.user, active: true };
+  if (
+    !canStaffPerform(
+      staff,
+      "viewAppointments",
+      staff.role === "Doctor" ? staff.doctorId ?? undefined : undefined,
+    )
+  ) {
+    return NextResponse.json(
+      { error: "You do not have permission to view appointments." },
+      { status: 403 },
+    );
+  }
+
+  const date = request.nextUrl.searchParams.get("date");
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return fieldErrorsResponse({ date: "Choose a valid date." });
+  }
+  const start = new Date(`${date}T00:00:00.000Z`);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  if (Number.isNaN(start.getTime()) || start.toISOString().slice(0, 10) !== date) {
+    return fieldErrorsResponse({ date: "Choose a valid date." });
+  }
+
+  const { prisma } = await import("../../../../db/client");
+
+  const doctorWhere =
+    staff.role === "Doctor" && staff.doctorId
+      ? { doctorId: staff.doctorId }
+      : {};
+  const appointments = await prisma.appointment.findMany({
+    where: {
+      ...doctorWhere,
+      startsAt: { gte: start, lt: end },
+    },
+    include: {
+      doctor: { select: { id: true, displayName: true } },
+      patient: { select: { id: true, fullName: true } },
+    },
+    orderBy: [{ doctorId: "asc" }, { startsAt: "asc" }],
+  });
+
+  const doctors = new Map<
+    string,
+    {
+      doctorId: string;
+      doctorName: string;
+      appointments: unknown[];
+    }
+  >();
+  for (const appointment of appointments) {
+    const doctor = doctors.get(appointment.doctor.id) ?? {
+      doctorId: appointment.doctor.id,
+      doctorName: appointment.doctor.displayName,
+      appointments: [],
+    };
+    doctor.appointments.push({
+      id: appointment.id,
+      patientId: appointment.patient.id,
+      patientName: appointment.patient.fullName,
+      startsAt: appointment.startsAt,
+      endsAt: appointment.endsAt,
+      status: appointment.status,
+      needsRescheduling: appointment.needsRescheduling,
+    });
+    doctors.set(appointment.doctor.id, doctor);
+  }
+
+  return NextResponse.json({
+    date,
+    doctors: [...doctors.values()],
+  });
+}
+
 export async function POST(request: NextRequest) {
   const session = await staffAuthService.authenticate(
     request.cookies.get(STAFF_SESSION_COOKIE)?.value,

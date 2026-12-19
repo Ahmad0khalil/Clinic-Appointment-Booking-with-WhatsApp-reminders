@@ -12,6 +12,9 @@ import {
 } from "../../../../domain/appointments/booking/patient-booking-service";
 import { isUuid } from "../../../../domain/appointments/booking/booking-validation";
 import { patientBookingService } from "../../../../domain/appointments/booking/patient-booking-runtime";
+import { rateLimitService } from "../../../../domain/rate-limits/rate-limit-runtime";
+import { getRequestIp } from "../../../../domain/rate-limits/request-ip";
+import { normalizePhoneNumber, InvalidPhoneNumberError } from "../../../../domain/phones/normalize-phone-number";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22,6 +25,21 @@ function fieldErrorsResponse(fieldErrors: Record<string, string>) {
 }
 
 export async function POST(request: NextRequest) {
+  const ip = getRequestIp(request);
+  const ipAllowed = await rateLimitService.consume(
+    "booking-ip",
+    ip,
+    new Date(),
+    10,
+    60 * 60_000,
+  );
+  if (!ipAllowed) {
+    return NextResponse.json(
+      { error: "Too many requests. Please try again later." },
+      { status: 429 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();
@@ -41,6 +59,27 @@ export async function POST(request: NextRequest) {
   const startsAtText = typeof body.startsAt === "string" ? body.startsAt : "";
   const startsAt = new Date(startsAtText);
   let language: Language | undefined;
+
+  try {
+    const phoneE164 = normalizePhoneNumber(phoneNumber);
+    const phoneAllowed = await rateLimitService.consume(
+      "booking-phone",
+      phoneE164,
+      new Date(),
+      3,
+      60 * 60_000,
+    );
+    if (!phoneAllowed) {
+      return NextResponse.json(
+        { error: "Too many requests. Please try again later." },
+        { status: 429 },
+      );
+    }
+  } catch (error) {
+    if (!(error instanceof InvalidPhoneNumberError)) {
+      throw error;
+    }
+  }
 
   if (!isUuid(doctorId)) {
     fieldErrors.doctorId = "Select a doctor.";
