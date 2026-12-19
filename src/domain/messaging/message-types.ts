@@ -10,6 +10,7 @@ export interface QueuedMessageInput {
   appointmentStartAt: Date;
   language: Language;
   renderedText: string;
+  nextAttemptAt?: Date | null;
 }
 
 export interface MessageLogEntry extends QueuedMessageInput {
@@ -40,6 +41,7 @@ export type StaffMessageLogEntry = Pick<
 
 export interface MessageLogRepository {
   upsertQueued(input: QueuedMessageInput): Promise<MessageLogEntry>;
+  cancelPendingReminders(appointmentId: string): Promise<void>;
   markSent(id: string, providerReference: string | null): Promise<void>;
   listForStaff(): Promise<StaffMessageLogEntry[]>;
 }

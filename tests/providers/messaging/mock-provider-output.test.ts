@@ -15,6 +15,7 @@ describe("mock messaging provider", () => {
       async upsertQueued() {
         return message;
       },
+      async cancelPendingReminders() {},
       async markSent(_id, reference) {
         status = MessageStatus.Sent;
         providerReference = reference;
@@ -69,6 +70,7 @@ describe("mock messaging provider", () => {
       async upsertQueued() {
         return message;
       },
+      async cancelPendingReminders() {},
       async markSent() {},
       async listForStaff() {
         return [];
@@ -103,6 +105,7 @@ describe("mock messaging provider", () => {
       async upsertQueued() {
         return message;
       },
+      async cancelPendingReminders() {},
       async markSent() {
         throw new Error("An ineligible message must not be marked sent.");
       },

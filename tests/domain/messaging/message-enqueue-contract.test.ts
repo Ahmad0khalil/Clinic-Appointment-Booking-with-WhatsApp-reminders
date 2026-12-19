@@ -62,6 +62,21 @@ function createMemoryMessageRepository() {
       messages.set(key, message);
       return message;
     },
+    async cancelPendingReminders(appointmentId) {
+      for (const [key, message] of messages) {
+        if (
+          message.appointmentId === appointmentId &&
+          message.messageType === MessageType.Reminder &&
+          message.status === MessageStatus.Queued
+        ) {
+          messages.set(key, {
+            ...message,
+            status: MessageStatus.Cancelled,
+            nextAttemptAt: null,
+          });
+        }
+      }
+    },
     async markSent(id, providerReference) {
       for (const [key, message] of messages) {
         if (message.id === id) {

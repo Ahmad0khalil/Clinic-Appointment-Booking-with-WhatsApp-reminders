@@ -1,5 +1,6 @@
 import {
   MessageStatus,
+  MessageType,
   type PrismaClient,
 } from "../generated/prisma/client";
 import type { MessageLogRepository } from "../domain/messaging/message-types";
@@ -24,6 +25,7 @@ export function createMessageLogRepository(
         create: {
           ...input,
           status: MessageStatus.Queued,
+          nextAttemptAt: input.nextAttemptAt ?? null,
         },
         update: {},
         select: {
@@ -39,6 +41,19 @@ export function createMessageLogRepository(
           providerReference: true,
           lastError: true,
           createdAt: true,
+        },
+      });
+    },
+    async cancelPendingReminders(appointmentId) {
+      await client.messageLog.updateMany({
+        where: {
+          appointmentId,
+          messageType: MessageType.Reminder,
+          status: "Queued",
+        },
+        data: {
+          status: MessageStatus.Cancelled,
+          nextAttemptAt: null,
         },
       });
     },

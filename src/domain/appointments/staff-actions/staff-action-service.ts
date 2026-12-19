@@ -270,6 +270,10 @@ export function createStaffActionService(
             messageType: MessageType.Reminder,
             appointmentStartAt: slot.startsAt,
             language: appointment.patientLanguage,
+            nextAttemptAt: new Date(
+              slot.startsAt.getTime() -
+                settings.reminderLeadTimeMinutes * 60_000,
+            ),
             variables: {
               patient_name: appointment.patientName,
               doctor_name: appointment.doctorName,

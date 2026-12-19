@@ -15,6 +15,7 @@ export interface EnqueueMessageInput {
   appointmentStartAt: Date;
   language: Language;
   variables: MessageTemplateVariables;
+  nextAttemptAt?: Date | null;
 }
 
 export type EnqueueMessageResult =
@@ -80,6 +81,9 @@ export function createMessageEnqueueService(
         appointmentStartAt: input.appointmentStartAt,
         language: input.language,
         renderedText,
+        ...(input.nextAttemptAt !== undefined
+          ? { nextAttemptAt: input.nextAttemptAt }
+          : {}),
       });
 
       return { status: "enqueued", message, idempotencyKey };
