@@ -5,7 +5,11 @@ import { STAFF_SESSION_COOKIE } from "../../../../src/app/api/auth/session-cooki
 
 const { staffAuthService, staffActionService } = vi.hoisted(() => ({
   staffAuthService: { authenticate: vi.fn() },
-  staffActionService: { cancel: vi.fn(), changeStatus: vi.fn() },
+  staffActionService: {
+    cancel: vi.fn(),
+    changeStatus: vi.fn(),
+    reschedule: vi.fn(),
+  },
 }));
 
 vi.mock("../../../../src/domain/auth/staff-auth-runtime", () => ({
@@ -18,11 +22,15 @@ vi.mock(
 
 import { POST as cancelAppointment } from "../../../../src/app/api/staff/appointments/[appointmentId]/cancel/route";
 import { POST as changeAppointmentStatus } from "../../../../src/app/api/staff/appointments/[appointmentId]/status/route";
+import { POST as rescheduleAppointment } from "../../../../src/app/api/staff/appointments/[appointmentId]/reschedule/route";
 
 const cancelContext = {
   params: Promise.resolve({ appointmentId: "appointment-1" }),
 };
 const statusContext = {
+  params: Promise.resolve({ appointmentId: "appointment-1" }),
+};
+const rescheduleContext = {
   params: Promise.resolve({ appointmentId: "appointment-1" }),
 };
 
@@ -106,6 +114,43 @@ describe("staff appointment action routes", () => {
       "appointment-1",
       "Completed",
       expect.objectContaining({ id: "staff-2", active: true }),
+    );
+  });
+
+  it("validates and submits a reschedule time", async () => {
+    staffAuthService.authenticate.mockResolvedValue({
+      user: {
+        id: "staff-1",
+        email: "reception@example.test",
+        role: "Receptionist",
+        doctorId: null,
+      },
+    });
+    staffActionService.reschedule.mockResolvedValue({
+      kind: "rescheduled",
+      status: "Booked",
+    });
+    const request = new NextRequest(
+      "http://localhost/api/staff/appointments/appointment-1/reschedule",
+      {
+        method: "POST",
+        headers: {
+          cookie: `${STAFF_SESSION_COOKIE}=test-session`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          startsAt: "2026-12-20T08:00:00.000Z",
+        }),
+      },
+    );
+
+    const response = await rescheduleAppointment(request, rescheduleContext);
+
+    expect(response.status).toBe(200);
+    expect(staffActionService.reschedule).toHaveBeenCalledWith(
+      "appointment-1",
+      new Date("2026-12-20T08:00:00.000Z"),
+      expect.objectContaining({ id: "staff-1", active: true }),
     );
   });
 });

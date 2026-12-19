@@ -15,6 +15,7 @@ import type {
   StaffAppointmentRecord,
 } from "../../../../src/domain/appointments/staff-actions/staff-action-types";
 import type { PatientMessagingConsent } from "../../../../src/domain/consent/types";
+import { isEligibleForWhatsApp } from "../../../../src/domain/consent/consent-service";
 
 export function createStaffActionFixture(options: {
   status?: AppointmentStatusType;
@@ -53,6 +54,8 @@ export function createStaffActionFixture(options: {
     async getSettings() {
       return {
         cancellationWindowMinutes: 180,
+        patientMaximumDaysAhead: 60,
+        reminderLeadTimeMinutes: 1_440,
         timeZone: "Asia/Damascus",
         clinicName: "Example Clinic",
       };
@@ -60,8 +63,107 @@ export function createStaffActionFixture(options: {
     async getAppointment() {
       return { ...appointment };
     },
+    async getRescheduleAvailability(doctorId, clinicDate) {
+      const startMinute = 9 * 60;
+      return {
+        settings: {
+          timeZone: "Asia/Damascus",
+          defaultCountry: "SY",
+          defaultSlotLengthMinutes: 20,
+          cancellationWindowMinutes: 180,
+          reminderLeadTimeMinutes: 1_440,
+          patientMinimumAdvanceMinutes: 120,
+          patientMaximumDaysAhead: 60,
+          clinicName: "Example Clinic",
+        },
+        doctor: {
+          id: doctorId,
+          displayName: "Doctor One",
+          active: true,
+          slotLengthMinutes: 20,
+        },
+        workingHours: [{ weekday: 0, startMinute, endMinute: 12 * 60 }],
+        timeOff: [],
+        appointments: [appointment],
+        closedDayKeys: [],
+      };
+    },
     async getMessagingConsent() {
       return consent;
+    },
+    async rescheduleAppointment(
+      id,
+      _previousStatus,
+      startsAt,
+      endsAt,
+    ) {
+      if (appointment.id !== id) return false;
+      appointment = { ...appointment, startsAt, endsAt, status: AppointmentStatus.Booked, needsRescheduling: false };
+      return true;
+    },
+    async rotateLinkTokens() {
+      return {
+        cancelToken: "c".repeat(43),
+        confirmToken: "f".repeat(43),
+      };
+    },
+    async recordReschedule(_staff, appointmentId, previousStatus, status, previousStartsAt, startsAt) {
+      auditChanges.push({
+        action: "rescheduled",
+        appointmentId,
+        previousStatus,
+        status,
+        previousStartsAt,
+        startsAt,
+      });
+    },
+    async enqueueRescheduleMessage(input) {
+      cancellationMessages.push({ kind: "reschedule", ...input });
+      if (!isEligibleForWhatsApp(consent)) {
+        return {
+          status: "skipped",
+          reason: consent.optedOutAt === null ? "no-consent" : "opted-out",
+        };
+      }
+      return {
+        status: "enqueued",
+        idempotencyKey: "reschedule-key",
+        message: {
+          ...input,
+          id: "reschedule-message",
+          renderedText: "Reschedule",
+          status: MessageStatus.Queued,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          providerReference: null,
+          lastError: null,
+          createdAt: now,
+        },
+      };
+    },
+    async enqueueEligibleReminder(input) {
+      cancellationMessages.push({ kind: "reminder", ...input });
+      if (!isEligibleForWhatsApp(consent)) {
+        return {
+          status: "skipped",
+          reason: consent.optedOutAt === null ? "no-consent" : "opted-out",
+        };
+      }
+      return {
+        status: "enqueued",
+        idempotencyKey: "reminder-key",
+        message: {
+          ...input,
+          id: "reminder-message",
+          renderedText: "Reminder",
+          status: MessageStatus.Queued,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          providerReference: null,
+          lastError: null,
+          createdAt: now,
+        },
+      };
     },
     async updateStatus(id, previousStatus, status, needsRescheduling) {
       if (appointment.id !== id || appointment.status !== previousStatus) {
