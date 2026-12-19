@@ -48,7 +48,7 @@ export interface AppointmentLinkResolution {
   endsAt: Date;
 }
 
-function hashToken(token: string) {
+export function hashAppointmentLinkToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
@@ -84,13 +84,13 @@ function createTokenSet(
       {
         appointmentId,
         action: LinkAction.Cancel,
-        tokenHash: hashToken(cancelToken),
+        tokenHash: hashAppointmentLinkToken(cancelToken),
         createdAt: tokenTime,
       },
       {
         appointmentId,
         action: LinkAction.Confirm,
-        tokenHash: hashToken(confirmToken),
+        tokenHash: hashAppointmentLinkToken(confirmToken),
         createdAt: tokenTime,
       },
     ],
@@ -130,13 +130,14 @@ export function createAppointmentLinkService(
 
     async resolveToken(
       token: string | undefined,
+      sourceRepository: AppointmentLinkRepository = repository,
     ): Promise<AppointmentLinkResolution | null> {
       if (!token || !isWellFormedToken(token)) {
         return null;
       }
 
-      const tokenHash = hashToken(token);
-      const record = await repository.findTokenByHash(tokenHash);
+      const tokenHash = hashAppointmentLinkToken(token);
+      const record = await sourceRepository.findTokenByHash(tokenHash);
       if (
         !record ||
         record.revokedAt !== null ||
@@ -169,3 +170,7 @@ export function createAppointmentLinkService(
     },
   };
 }
+
+export type AppointmentLinkService = ReturnType<
+  typeof createAppointmentLinkService
+>;

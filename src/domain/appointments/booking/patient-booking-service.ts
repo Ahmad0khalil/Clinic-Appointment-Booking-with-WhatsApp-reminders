@@ -10,6 +10,7 @@ import {
   normalizePhoneNumber,
 } from "../../phones/normalize-phone-number";
 import type { AuditActor } from "../../audit/audit-types";
+import { formatMessageDate } from "../../messaging/message-catalog";
 import type {
   PatientBookingAvailabilityInput,
   PatientBookingRepository,
@@ -157,25 +158,6 @@ function createLinkUrl(publicAppUrl: URL, token: string) {
     `/api/public/links/${encodeURIComponent(token)}`,
     publicAppUrl,
   ).toString();
-}
-
-function formatMessageDate(
-  date: Date,
-  timeZone: string,
-  language: Language,
-) {
-  const locale = language === Language.Arabic ? "ar" : "en";
-  return {
-    date: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      dateStyle: "long",
-    }).format(date),
-    time: new Intl.DateTimeFormat(locale, {
-      timeZone,
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(date),
-  };
 }
 
 export function createPatientBookingService(

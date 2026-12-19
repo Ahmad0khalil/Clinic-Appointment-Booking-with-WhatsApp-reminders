@@ -74,3 +74,22 @@ export function renderMessage(
     variables,
   );
 }
+
+export function formatMessageDate(
+  date: Date,
+  timeZone: string,
+  language: Language,
+) {
+  const locale = language === Language.Arabic ? "ar" : "en";
+  return {
+    date: new Intl.DateTimeFormat(locale, {
+      timeZone,
+      dateStyle: "long",
+    }).format(date),
+    time: new Intl.DateTimeFormat(locale, {
+      timeZone,
+      hour: "numeric",
+      minute: "2-digit",
+    }).format(date),
+  };
+}
