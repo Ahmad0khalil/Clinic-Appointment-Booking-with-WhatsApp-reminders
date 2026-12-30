@@ -1,5 +1,6 @@
 import {
   AppointmentStatus,
+  Language,
   LinkAction,
   MessageType,
   type AppointmentStatus as AppointmentStatusType,
@@ -24,6 +25,7 @@ export interface PatientLinkStatus {
   status: AppointmentStatusType;
   startsAt: Date;
   endsAt: Date;
+  timeZone: string;
   actionAllowed: boolean;
   message?: string;
 }
@@ -77,6 +79,7 @@ function getLinkStatus(
     status,
     startsAt,
     endsAt,
+    timeZone: settings.timeZone,
     actionAllowed,
     ...(action === LinkAction.Cancel &&
     isActiveAppointment(status) &&
@@ -86,7 +89,10 @@ function getLinkStatus(
   };
 }
 
-function createBookingLink(publicAppUrl: string | undefined) {
+function createBookingLink(
+  publicAppUrl: string | undefined,
+  language: Language,
+) {
   if (!publicAppUrl) {
     throw new Error("PUBLIC_APP_URL must be configured to enqueue messages.");
   }
@@ -104,7 +110,10 @@ function createBookingLink(publicAppUrl: string | undefined) {
   ) {
     throw new Error("PUBLIC_APP_URL must be a valid HTTP(S) URL.");
   }
-  return url.toString();
+  return new URL(
+    `/${language === Language.English ? "en" : "ar"}/booking`,
+    url,
+  ).toString();
 }
 
 export function createPatientActionService(
@@ -284,7 +293,10 @@ export function createPatientActionService(
                 date: messageDate.date,
                 time: messageDate.time,
                 clinic_name: settings.clinicName,
-                booking_link: createBookingLink(publicAppUrl),
+                booking_link: createBookingLink(
+                  publicAppUrl,
+                  currentAppointment.patientLanguage,
+                ),
               },
             });
           }

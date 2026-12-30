@@ -32,7 +32,23 @@ export async function GET(
       clinicDate,
       now: new Date(),
     });
-    return NextResponse.json({ doctorId, clinicDate, slots });
+    const { prisma } = await import("../../../../../../db/client");
+    const settings = await prisma.clinicSettings.findUnique({
+      where: { id: 1 },
+      select: { timeZone: true },
+    });
+    if (!settings) {
+      return NextResponse.json(
+        { error: "The booking service is not configured." },
+        { status: 503 },
+      );
+    }
+    return NextResponse.json({
+      doctorId,
+      clinicDate,
+      timeZone: settings.timeZone,
+      slots,
+    });
   } catch (error) {
     if (error instanceof DoctorUnavailableError) {
       return NextResponse.json(

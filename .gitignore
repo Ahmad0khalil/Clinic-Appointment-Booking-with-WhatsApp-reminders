@@ -1,0 +1,11 @@
+.next/
+node_modules/
+src/generated/prisma/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example

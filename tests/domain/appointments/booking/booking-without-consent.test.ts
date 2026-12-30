@@ -8,7 +8,7 @@ describe("booking without WhatsApp consent", () => {
 
     const confirmation = await fixture.service.book(validBookingInput);
 
-    expect(confirmation.cancelLink).toContain("/api/public/links/");
+    expect(confirmation.cancelLink).toContain("/ar/links/");
     expect(fixture.consentRecorded).toBe(false);
     expect(fixture.enqueuedMessages).toHaveLength(0);
     expect(fixture.messageRequests).toHaveLength(1);

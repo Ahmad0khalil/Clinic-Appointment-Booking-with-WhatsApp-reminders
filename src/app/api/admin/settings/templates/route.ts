@@ -5,6 +5,26 @@ import { staffAuthService } from "../../../../../domain/auth/staff-auth-runtime"
 import { canStaffPerform } from "../../../../../domain/auth/staff-permissions";
 import { Language, MessageType } from "../../../../../generated/prisma/client";
 
+export async function GET(request: NextRequest) {
+  const session = await staffAuthService.authenticate(
+    request.cookies.get(STAFF_SESSION_COOKIE)?.value,
+  );
+  if (!session) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 },
+    );
+  }
+  if (!canStaffPerform({ ...session.user, active: true }, "editClinicSettings")) {
+    return NextResponse.json({ error: "Admin permission required." }, { status: 403 });
+  }
+  const { prisma } = await import("../../../../../db/client");
+  const templates = await prisma.messageTemplate.findMany({
+    orderBy: [{ messageType: "asc" }, { language: "asc" }],
+  });
+  return NextResponse.json({ templates });
+}
+
 export async function PUT(request: NextRequest) {
   const session = await staffAuthService.authenticate(
     request.cookies.get(STAFF_SESSION_COOKIE)?.value,

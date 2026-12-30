@@ -13,6 +13,57 @@ import { workingHoursRepository } from "../../../../../../db/working-hours-repos
 
 type RouteContext = { params: Promise<{ doctorId: string }> };
 
+export async function GET(request: NextRequest, { params }: RouteContext) {
+  const session = await staffAuthService.authenticate(
+    request.cookies.get(STAFF_SESSION_COOKIE)?.value,
+  );
+  if (!session) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 },
+    );
+  }
+  const { doctorId } = await params;
+  if (!isUuid(doctorId)) {
+    return NextResponse.json(
+      { error: "A valid doctor ID is required." },
+      { status: 400 },
+    );
+  }
+  const staff = { ...session.user, active: true };
+  if (
+    !canStaffPerform(
+      staff,
+      "editWorkingHours",
+      staff.role === "Doctor" ? doctorId : undefined,
+    )
+  ) {
+    return NextResponse.json(
+      { error: "You do not have permission to edit working hours." },
+      { status: 403 },
+    );
+  }
+  const { prisma } = await import("../../../../../../db/client");
+  const rows = await prisma.workingHour.findMany({
+    where: { doctorId },
+    orderBy: [{ weekday: "asc" }, { startTime: "asc" }],
+  });
+  const settings = await prisma.clinicSettings.findUnique({
+    where: { id: 1 },
+    select: { timeZone: true },
+  });
+  const ranges = rows.map((row) => ({
+    weekday: row.weekday,
+    startMinute: row.startTime.getUTCHours() * 60 + row.startTime.getUTCMinutes(),
+    endMinute: row.endTime.getUTCHours() * 60 + row.endTime.getUTCMinutes(),
+  }));
+  return NextResponse.json({
+    doctorId,
+    ranges,
+    timeZone: settings?.timeZone ?? "Asia/Damascus",
+  });
+}
+
 export async function PUT(request: NextRequest, { params }: RouteContext) {
   const session = await staffAuthService.authenticate(
     request.cookies.get(STAFF_SESSION_COOKIE)?.value,

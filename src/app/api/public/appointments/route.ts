@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
   }
-
+  console.log("body:", body);
   if (!isRecord(body)) {
     return fieldErrorsResponse({ form: "Enter valid appointment details." });
   }

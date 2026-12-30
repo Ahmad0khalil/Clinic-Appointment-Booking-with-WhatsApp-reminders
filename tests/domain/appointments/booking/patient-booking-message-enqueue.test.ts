@@ -17,7 +17,7 @@ describe("patient booking confirmation message", () => {
     });
 
     expect(fixture.consentRecorded).toBe(true);
-    expect(confirmation.cancelLink).toContain("/api/public/links/");
+    expect(confirmation.cancelLink).toContain("/ar/links/");
     expect(fixture.messageRequests).toMatchObject([
       {
         language: Language.Arabic,

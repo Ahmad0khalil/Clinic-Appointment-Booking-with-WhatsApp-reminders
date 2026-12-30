@@ -1,0 +1,66 @@
+warning: in the working copy of 'spec.md', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/spec.md b/spec.md[m
+[1mindex 9796d0a..bfe7357 100644[m
+[1m--- a/spec.md[m
+[1m+++ b/spec.md[m
+[36m@@ -19,7 +19,7 @@[m [mSmall clinics manage appointments by phone calls and paper notebooks. This cause[m
+ **Success metrics (for evaluating the MVP)**[m
+ - A patient can complete a booking in under 2 minutes.[m
+ - Zero double-booked slots.[m
+[31m-- Reminder is sent for 100% of eligible appointments (see BR-8).[m
+[32m+[m[32m- 100% of eligible reminders are attempted, and failures are flagged (see BR-8 and BR-11).[m
+ [m
+ ---[m
+ [m
+[36m@@ -65,17 +65,17 @@[m [mSmall clinics manage appointments by phone calls and paper notebooks. This cause[m
+ As a patient, I want to pick a doctor, a date, and a free slot, so that I can reserve a visit without calling.[m
+ [m
+ - **AC-1.1** Given a doctor with working hours on Sunday 09:00 to 12:00 and 20-minute slots, when I open that doctor's availability for that Sunday, then I see 9 slots, and already-booked slots are not shown as available.[m
+[31m-- **AC-1.2** Given a free slot, when I submit my full name, a valid phone number, and the consent checkbox, then an appointment is created with status `Booked` and I see a confirmation page with the details.[m
+[32m+[m[32m- **AC-1.2** Given a free slot, when I submit my full name, a valid phone number, and a language (`ar` or `en`, default `ar`), then an appointment is created with status `Booked` and I see a confirmation page with the details and a cancel link, whether or not I consent to WhatsApp messages.[m
+ - **AC-1.3** Given a slot that was just booked by someone else, when I submit the form, then I see an error "This slot is no longer available" and I am returned to the slot list with fresh availability. No appointment is created.[m
+[31m-- **AC-1.4** Given I do not tick the consent checkbox, when I submit, then I can still book, but no WhatsApp messages are sent to me (see BR-10).[m
+[32m+[m[32m- **AC-1.4** Given I do not tick the optional consent checkbox, when I submit, then I can still book, but no WhatsApp messages are sent to me (see BR-10). The confirmation page still shows the cancel link.[m
+ - **AC-1.5** Given an invalid phone number, when I submit, then I see a field-level error and nothing is created.[m
+ [m
+ ### US-2: Patient cancels an appointment[m
+[31m-As a patient, I want to cancel using a link from my confirmation message, so that the slot is freed for others.[m
+[32m+[m[32mAs a patient, I want to cancel using a link from my confirmation page or message, so that the slot is freed for others.[m
+ [m
+[31m-- **AC-2.1** Given a `Booked` or `Confirmed` appointment more than 3 hours away, when I open my cancel link and confirm, then status becomes `Cancelled`, the slot becomes free, and I receive a cancellation message.[m
+[31m-- **AC-2.2** Given an appointment less than 3 hours away, when I open my cancel link, then I see "Please call the clinic to cancel" and nothing changes.[m
+[31m-- **AC-2.3** Given an already cancelled appointment, when I open the link, then I see its current status and no action is possible.[m
+[32m+[m[32m- **AC-2.1** Given a `Booked` or `Confirmed` appointment whose start time is at least 3 hours away, when I open my cancel link and confirm, then status becomes `Cancelled`, the slot becomes free, and I receive a cancellation message only if I have consented and have not opted out.[m
+[32m+[m[32m- **AC-2.2** Given an appointment whose start time is less than 3 hours away, when I open my cancel link, then I see "Please call the clinic to cancel" and nothing changes.[m
+[32m+[m[32m- **AC-2.3** Given a valid link token, when I open it before the appointment ends, then I see the appointment's current status and any action allowed for that link. After the appointment ends, or if the token is invalid, I see the generic "link not valid" page without appointment information.[m
+ [m
+ ### US-3: Patient confirms attendance[m
+ As a patient, I want to confirm I'm coming, so that the clinic knows.[m
+[36m@@ -86,24 +86,25 @@[m [mAs a patient, I want to confirm I'm coming, so that the clinic knows.[m
+ As a receptionist, I want to see, create, reschedule, and cancel appointments, so that I can handle walk-ins and phone requests.[m
+ [m
+ - **AC-4.1** Given I am logged in, when I open the daily view, then I see all appointments of the selected day grouped by doctor, ordered by time, with status.[m
+[31m-- **AC-4.2** Given a `Booked` appointment, when I reschedule it to a free slot, then the old slot is freed, the new slot is taken, and the patient receives a reschedule message.[m
+[32m+[m[32m- **AC-4.2** Given a `Booked` or `Confirmed` appointment, when I reschedule it to a free slot, then the old slot is freed, the new slot is taken, and the appointment status is `Booked`. The patient receives a reschedule message only if they have consented and have not opted out; a new reminder is scheduled for the new appointment start time if eligible under BR-8 and BR-9.[m
+ - **AC-4.3** Given I try to reschedule to a taken slot, then the action is rejected with a clear error and the original appointment is unchanged.[m
+ - **AC-4.4** Given an appointment time has passed, when I mark it `Completed` or `No-show`, then the status updates and is recorded in the audit log.[m
+[31m-- **AC-4.5** Given a patient called by phone, when I create an appointment manually, then the same rules as US-1 apply (BR-1, BR-2), except the receptionist may book less than 2 hours ahead (BR-3).[m
+[32m+[m[32m- **AC-4.5** Given a patient called by phone, when I create an appointment manually, then the same rules as US-1 apply (BR-1, BR-2), except the receptionist may book less than 2 hours ahead (BR-3). The receptionist must tick "patient agreed by phone" to record consent; the system records the staff member and source (`staff`). The receptionist can set the patient's language (`ar` or `en`), defaulting to `ar`.[m
+[32m+[m[32m- **AC-4.6** Given a staff member, when they record a patient's opt-out from WhatsApp messages, then no further WhatsApp messages are sent to that patient.[m
+ [m
+ ### US-5: Doctor sets availability[m
+ As a doctor, I want to define my working hours and time off, so that patients only see slots when I'm available.[m
+ [m
+ - **AC-5.1** Given I set working hours Sun to Thu 09:00 to 14:00 with 20-minute slots, then patients see matching slots for future dates.[m
+[31m-- **AC-5.2** Given I add time off for a date that already has appointments, then the system lists the affected appointments and requires an explicit confirmation. On confirmation, the affected appointments are flagged `Needs rescheduling` for the receptionist (see BR-12).[m
+[32m+[m[32m- **AC-5.2** Given I add time off for a date that already has appointments, then the system lists the affected appointments and requires an explicit confirmation. On confirmation, the affected appointments are flagged `Needs rescheduling` for the receptionist; their slots remain blocked until each appointment is rescheduled or cancelled (BR-6).[m
+ - **AC-5.3** Given I change working hours, then existing appointments are NOT deleted or moved automatically.[m
+ [m
+ ### US-6: Admin manages the clinic[m
+ As an admin, I want to manage doctors, staff, and settings.[m
+ [m
+[31m-- **AC-6.1** Admin can create, deactivate, and edit doctors and staff accounts.[m
+[31m-- **AC-6.2** Admin can change clinic settings: time zone, default slot length, cancellation window, reminder lead time, and message templates.[m
+[31m-- **AC-6.3** Deactivating a doctor hides them from the public booking page but keeps their historical appointments.[m
+[32m+[m[32m- **AC-6.1** Admin can create, deactivate, and edit doctors and staff accounts. Staff authenticate with email and password; staff sessions expire, and deactivated users cannot log in.[m
+[32m+[m[32m- **AC-6.2** Admin can change clinic settings: time zone, default slot length, cancellation window, reminder lead time (default 24 hours), message templates, and clinic-wide closed da

@@ -153,13 +153,6 @@ function parsePublicAppUrl(publicAppUrl: string | undefined) {
   }
 }
 
-function createLinkUrl(publicAppUrl: URL, token: string) {
-  return new URL(
-    `/api/public/links/${encodeURIComponent(token)}`,
-    publicAppUrl,
-  ).toString();
-}
-
 export function createPatientBookingService(
   repository: PatientBookingRepository,
   publicAppUrl: string | undefined,
@@ -325,8 +318,16 @@ export function createPatientBookingService(
       const tokens = await transaction.issueLinkTokens(appointment.id);
       await transaction.recordAppointmentCreated(appointment, options.actor);
 
-      const cancelLink = createLinkUrl(baseUrl, tokens.cancelToken);
-      const confirmLink = createLinkUrl(baseUrl, tokens.confirmToken);
+      const locale =
+        (input.language ?? Language.Arabic) === Language.English ? "en" : "ar";
+      const cancelLink = new URL(
+        `/${locale}/links/${encodeURIComponent(tokens.cancelToken)}`,
+        baseUrl,
+      ).toString();
+      const confirmLink = new URL(
+        `/${locale}/links/${encodeURIComponent(tokens.confirmToken)}`,
+        baseUrl,
+      ).toString();
       const messageDate = formatMessageDate(
         appointment.startsAt,
         settings.timeZone,

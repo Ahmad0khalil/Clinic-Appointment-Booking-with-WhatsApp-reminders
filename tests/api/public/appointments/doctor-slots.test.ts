@@ -8,17 +8,23 @@ import {
   createBookingFixture,
 } from "../../../domain/appointments/booking/booking-fixtures";
 
-const { patientBookingService } = vi.hoisted(() => ({
+const { patientBookingService, prisma } = vi.hoisted(() => ({
   patientBookingService: {
     book: vi.fn(),
     getAvailableSlots: vi.fn(),
     getAvailableSlotsForInstant: vi.fn(),
+  },
+  prisma: {
+    clinicSettings: {
+      findUnique: vi.fn(),
+    },
   },
 }));
 
 vi.mock("../../../../src/domain/appointments/booking/patient-booking-runtime", () => ({
   patientBookingService,
 }));
+vi.mock("../../../../src/db/client", () => ({ prisma }));
 
 import { GET } from "../../../../src/app/api/public/doctors/[doctorId]/slots/route";
 
@@ -27,6 +33,9 @@ describe("public doctor slots endpoint", () => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(bookingNow);
+    prisma.clinicSettings.findUnique.mockResolvedValue({
+      timeZone: "Asia/Damascus",
+    });
   });
 
   afterEach(() => {

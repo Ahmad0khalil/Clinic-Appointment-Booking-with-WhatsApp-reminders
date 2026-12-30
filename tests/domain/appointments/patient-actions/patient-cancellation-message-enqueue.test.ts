@@ -33,7 +33,7 @@ describe("patient cancellation messages", () => {
           patient_name: "Patient One",
           doctor_name: "Doctor One",
           clinic_name: "Example Clinic",
-          booking_link: "https://clinic.example/",
+          booking_link: "https://clinic.example/en/booking",
         },
       },
     ]);

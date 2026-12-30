@@ -27,7 +27,7 @@ describe("patient booking", () => {
         timeZone: "Asia/Damascus",
       },
       cancelLink:
-        "https://clinic.example/api/public/links/" + "a".repeat(43),
+        "https://clinic.example/en/links/" + "a".repeat(43),
     });
     expect(fixture.createdPatients).toEqual([
       {

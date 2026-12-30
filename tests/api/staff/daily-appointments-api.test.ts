@@ -6,6 +6,7 @@ import { STAFF_SESSION_COOKIE } from "../../../src/app/api/auth/session-cookie";
 const { staffAuthService, prisma } = vi.hoisted(() => ({
   staffAuthService: { authenticate: vi.fn() },
   prisma: {
+    clinicSettings: { findUnique: vi.fn() },
     appointment: { findMany: vi.fn() },
   },
 }));
@@ -20,6 +21,9 @@ import { GET } from "../../../src/app/api/staff/appointments/route";
 describe("daily appointments API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.clinicSettings.findUnique.mockResolvedValue({
+      timeZone: "Asia/Damascus",
+    });
   });
 
   it("validates date, groups by doctor, and orders by time", async () => {
@@ -61,6 +65,16 @@ describe("daily appointments API", () => {
     const response = await GET(request);
 
     expect(response.status).toBe(200);
+    expect(prisma.appointment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          startsAt: {
+            gte: new Date("2026-12-19T21:00:00.000Z"),
+            lt: new Date("2026-12-20T21:00:00.000Z"),
+          },
+        }),
+      }),
+    );
     await expect(response.json()).resolves.toMatchObject({
       date: "2026-12-20",
       doctors: [

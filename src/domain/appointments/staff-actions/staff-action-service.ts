@@ -1,5 +1,6 @@
 import {
   AppointmentStatus,
+  Language,
   MessageType,
   StaffRole,
   type AppointmentStatus as AppointmentStatusType,
@@ -95,7 +96,11 @@ function createBookingLink(publicAppUrl: string | undefined) {
   return url.toString();
 }
 
-function createActionLink(publicAppUrl: string | undefined, token: string) {
+function createActionLink(
+  publicAppUrl: string | undefined,
+  token: string,
+  language: Language,
+) {
   if (!publicAppUrl) {
     throw new Error("PUBLIC_APP_URL must be configured.");
   }
@@ -113,7 +118,7 @@ function createActionLink(publicAppUrl: string | undefined, token: string) {
     throw new Error("PUBLIC_APP_URL must be a valid HTTP(S) URL.");
   }
   return new URL(
-    `/api/public/links/${encodeURIComponent(token)}`,
+    `/${language === Language.English ? "en" : "ar"}/links/${encodeURIComponent(token)}`,
     url,
   ).toString();
 }
@@ -256,6 +261,7 @@ export function createStaffActionService(
             cancel_link: createActionLink(
               publicAppUrl,
               rotatedLinks.cancelToken,
+              appointment.patientLanguage,
             ),
           },
         });
@@ -283,10 +289,12 @@ export function createStaffActionService(
               confirm_link: createActionLink(
                 publicAppUrl,
                 rotatedLinks.confirmToken,
+                appointment.patientLanguage,
               ),
               cancel_link: createActionLink(
                 publicAppUrl,
                 rotatedLinks.cancelToken,
+                appointment.patientLanguage,
               ),
             },
           });

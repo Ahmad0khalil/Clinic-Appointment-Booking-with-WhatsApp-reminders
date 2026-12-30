@@ -79,7 +79,7 @@ describe("public patient booking endpoint validation", () => {
         patientName: "Patient One",
         doctorName: "Doctor One",
       },
-      cancelLink: expect.stringContaining("/api/public/links/"),
+      cancelLink: expect.stringContaining("/en/links/"),
     });
   });
 

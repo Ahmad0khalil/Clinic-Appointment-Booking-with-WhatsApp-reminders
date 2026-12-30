@@ -8,7 +8,7 @@
 | Next.js with React | Server-rendered, responsive public and staff pages with server-side route handlers in one application. | AC-1.1, AC-4.1, AC-6.2, EC-1 |
 | PostgreSQL | Relational transactions and database-enforced non-overlap for active appointments; supports UTC timestamps and audit records. | BR-1, BR-14, BR-16, AC-1.3, EC-1 |
 | Prisma for ordinary data access, with SQL migrations for database-specific constraints | Typed queries and schema migrations, while retaining PostgreSQL exclusion constraints Prisma does not model directly. | BR-1, BR-14, AC-4.1 |
-| PostgreSQL for rate-limit counters | Reuse the database already required by the MVP instead of adding Redis; transaction-scoped advisory locks serialize checks for the same rate-limit key across app instances. | EC-14 |
+| PostgreSQL fixed-window counters for rate limits | Keep rate-limit state in the database already required by the MVP; atomic counter updates enforce limits across app instances. | EC-14 |
 | `next-intl` for Arabic/English UI localization | Locale-aware routes and translation support; set the page direction to RTL for Arabic and LTR for English. | AC-1.2, AC-4.5, NFR Usability |
 | `libphonenumber-js` for phone normalization | Parse and normalize local input to E.164, using the clinic's configured default country. | BR-13, EC-2 |
 | Argon2id for staff password hashes | Store password hashes rather than recoverable staff passwords. | AC-6.1 |
@@ -19,7 +19,7 @@
 - **Web application:** Next.js serves the patient booking flow and authenticated receptionist, doctor, and admin screens. Route handlers call domain services; authorization is checked in those services on every request.
 - **Domain services:** Separate appointment/availability, staff/permissions, consent, messaging, and audit-log services. Keep business rules out of page components.
 - **PostgreSQL:** Source of truth for appointments, availability, consent, staff, message state, sessions, and audit history. Booking and rescheduling use transactions.
-- **Rate-limit service:** Stores rate-limit events in PostgreSQL and checks the configured limits transactionally. A limit breach returns HTTP 429 with a friendly response.
+- **Rate-limit service:** Stores fixed-window counters in PostgreSQL and checks the configured limits transactionally. A limit breach returns HTTP 429 with a friendly response.
 - **Message worker:** A separate Node.js process polls due rows in the durable message log, claims work transactionally, calls the configured provider, and records the result. The worker does not block appointment creation.
 - **Provider boundary:** The application depends only on a messaging-provider interface. The MVP implementation is the mock provider; a WhatsApp Cloud API implementation is a later phase.
 
@@ -35,7 +35,7 @@ Use UUID primary keys and UTC `timestamptz` for instants. Store recurring schedu
 | `doctors` | `id`, display name, active flag, slot length, timestamps. | BR-1, BR-6, AC-5.1, AC-6.3, EC-11 |
 | `staff_users` | `id`, doctor relation when applicable, email (unique), password hash, role, active flag, timestamps. | AC-4.1, AC-6.1 |
 | `staff_sessions` | `id`, staff user relation, hashed session token, creation time, last-activity time, absolute expiry, revocation time. Never store the raw cookie token. | AC-6.1 |
-| `rate_limit_events` | Rate-limit scope, hashed subject key (IP, normalized phone, or account), and event timestamp; indexed by scope, subject, and timestamp. Expired events are periodically removed. | EC-14 |
+| `rate_limit_counters` | Rate-limit scope, hashed subject key (IP, normalized phone, or account), window start, and request count; unique on scope, subject, and window start. Expired counters are periodically removed. | EC-14 |
 | `working_hours` | `id`, doctor relation, weekday, local start and end times. Multiple ranges can be represented for one weekday. | BR-6, BR-16, AC-5.1–AC-5.3 |
 | `time_off` | `id`, doctor relation, start and end instants, creation/update metadata. | BR-6, AC-5.2, EC-7 |
 | `closed_days` | `id`, clinic-local date, optional label, admin who created it, timestamps. | BR-19, AC-6.2, EC-15 |
@@ -114,7 +114,7 @@ All staff routes require an active staff session and enforce role/ownership chec
 - Issue a cryptographically random session token in a Secure, HttpOnly, SameSite cookie; store only its hash in `staff_sessions`.
 - On each authenticated request, require an active account and unexpired session. Expire the session after 30 minutes idle or at 12 hours from creation, whichever occurs first; update last activity on valid requests.
 - Enforce role permissions in server-side services, including doctor ownership checks. Deactivated users cannot start a session.
-- Use PostgreSQL transactions to enforce the specified limits: booking requests by IP and normalized phone, cancel/confirm requests by IP, and failed login attempts by account. Take a transaction-scoped advisory lock for the hashed subject key, count events in the applicable window, and insert an event only when the request is admitted. Return HTTP 429 with a friendly message when a limit is exceeded.
+- Use PostgreSQL transactions and atomic fixed-window counter updates to enforce the specified limits: booking requests by IP and normalized phone, cancel/confirm requests by IP, and failed login attempts by account. Increment the relevant counter only when the request is admitted; count failed login attempts against the account counter. Return HTTP 429 with a friendly message when a limit is exceeded.
 - Patient links contain high-entropy random tokens; persist only token hashes and compare in constant time. Resolve the token before returning any appointment information and enforce expiry at appointment end.
 
 **Authentication traceability:** BR-5, BR-10, BR-18, AC-2.1–AC-3.1, AC-4.1–AC-4.6, AC-6.1, EC-9, EC-14.

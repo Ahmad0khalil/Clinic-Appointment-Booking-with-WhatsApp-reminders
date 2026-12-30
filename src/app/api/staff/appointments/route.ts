@@ -15,6 +15,7 @@ import {
   PublicAppUrlNotConfiguredError,
 } from "../../../../domain/appointments/booking/patient-booking-service";
 import { patientBookingService } from "../../../../domain/appointments/booking/patient-booking-runtime";
+import { getClinicDateRange } from "../../../../domain/time/clinic-time";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -53,14 +54,29 @@ export async function GET(request: NextRequest) {
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return fieldErrorsResponse({ date: "Choose a valid date." });
   }
-  const start = new Date(`${date}T00:00:00.000Z`);
-  const end = new Date(start);
-  end.setUTCDate(end.getUTCDate() + 1);
-  if (Number.isNaN(start.getTime()) || start.toISOString().slice(0, 10) !== date) {
+  const { prisma } = await import("../../../../db/client");
+  const settings = await prisma.clinicSettings.findUnique({
+    where: { id: 1 },
+    select: { timeZone: true },
+  });
+  if (!settings) {
+    return NextResponse.json(
+      { error: "Clinic settings are not configured." },
+      { status: 503 },
+    );
+  }
+  let range: ReturnType<typeof getClinicDateRange>;
+  try {
+    range = getClinicDateRange(date, settings.timeZone);
+  } catch (error) {
+    if (error instanceof RangeError) {
+      return fieldErrorsResponse({ date: "Choose a valid date." });
+    }
+    throw error;
+  }
+  if (Number.isNaN(range.startsAt.getTime())) {
     return fieldErrorsResponse({ date: "Choose a valid date." });
   }
-
-  const { prisma } = await import("../../../../db/client");
 
   const doctorWhere =
     staff.role === "Doctor" && staff.doctorId
@@ -69,7 +85,7 @@ export async function GET(request: NextRequest) {
   const appointments = await prisma.appointment.findMany({
     where: {
       ...doctorWhere,
-      startsAt: { gte: start, lt: end },
+      startsAt: { gte: range.startsAt, lt: range.endsAt },
     },
     include: {
       doctor: { select: { id: true, displayName: true } },
@@ -106,6 +122,7 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({
     date,
+    timeZone: settings.timeZone,
     doctors: [...doctors.values()],
   });
 }

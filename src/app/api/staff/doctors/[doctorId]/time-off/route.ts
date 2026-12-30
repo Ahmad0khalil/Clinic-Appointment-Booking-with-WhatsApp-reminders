@@ -12,6 +12,45 @@ import {
 
 type RouteContext = { params: Promise<{ doctorId: string }> };
 
+export async function GET(request: NextRequest, { params }: RouteContext) {
+  const session = await staffAuthService.authenticate(
+    request.cookies.get(STAFF_SESSION_COOKIE)?.value,
+  );
+  if (!session) {
+    return NextResponse.json(
+      { error: "Authentication required." },
+      { status: 401 },
+    );
+  }
+  const { doctorId } = await params;
+  if (!isUuid(doctorId)) {
+    return NextResponse.json(
+      { error: "A valid doctor ID is required." },
+      { status: 400 },
+    );
+  }
+  const staff = { ...session.user, active: true };
+  if (
+    !canStaffPerform(
+      staff,
+      "editWorkingHours",
+      staff.role === "Doctor" ? doctorId : undefined,
+    )
+  ) {
+    return NextResponse.json(
+      { error: "You do not have permission to edit time off." },
+      { status: 403 },
+    );
+  }
+  const { prisma } = await import("../../../../../../db/client");
+  const timeOff = await prisma.timeOff.findMany({
+    where: { doctorId },
+    orderBy: { startsAt: "asc" },
+    select: { id: true, startsAt: true, endsAt: true },
+  });
+  return NextResponse.json({ timeOff });
+}
+
 export async function POST(request: NextRequest, { params }: RouteContext) {
   const session = await staffAuthService.authenticate(
     request.cookies.get(STAFF_SESSION_COOKIE)?.value,
